@@ -1,0 +1,161 @@
+plugins {
+    id 'java'
+    id 'application'
+    id 'org.springframework.boot'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+ext {
+    def atdl4jHomeProperty = project.findProperty('atdl4j.home')
+    atdl4jHomeDir = atdl4jHomeProperty ? rootProject.file(atdl4jHomeProperty) : null
+    atdl4jVersionProperty = project.findProperty('atdl4j.version') ?: '4.0.1-SNAPSHOT'
+    atdl4jJarFile = atdl4jHomeDir == null ? null : new File(atdl4jHomeDir, "build/libs/atdl4j-ui-${atdl4jVersionProperty}.jar")
+    def strategyFileProperty = project.findProperty('atdl4j.strategyFile')
+    strategyFile = strategyFileProperty
+            ? new File(strategyFileProperty.toString())
+            : (atdl4jHomeDir == null ? null : new File(atdl4jHomeDir, 'src/test/resources/Example CheckBoxList.xml'))
+    agentJarFile = project(':automation-agent').tasks.named('jar').get().archiveFile.get().asFile
+    launchMode = (project.findProperty('atdl4j.launchMode') ?: 'DIRECT_JAVA').toString().trim()
+            .toUpperCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_')
+    isDirectLaunch = launchMode == 'DIRECT_JAVA'
+}
+
+configurations {
+    guiRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter:4.2.0'
+    // Use the local cache version compatible with spring-core 7.1.0.
+    implementation 'commons-logging:commons-logging:1.4.0'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.21.4'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+    testImplementation 'org.jspecify:jspecify:1.0.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
+
+    // Runtime classpath used to launch the standalone atdl4j Swing GUI process (DIRECT_JAVA mode only).
+    if (atdl4jJarFile != null) {
+        guiRuntime files(atdl4jJarFile)
+    }
+    guiRuntime 'org.slf4j:slf4j-api:1.7.36'
+    guiRuntime 'org.eclipse.swt:org.eclipse.swt.win32.win32.x86_64:4.3'
+    guiRuntime 'com.jidesoft:jide-oss:3.6.18'
+    guiRuntime 'jakarta.xml.bind:jakarta.xml.bind-api:2.3.3'
+    guiRuntime 'org.glassfish.jaxb:jaxb-runtime:2.3.7'
+    guiRuntime 'org.apache.logging.log4j:log4j-slf4j-impl:2.17.2'
+    guiRuntime 'org.apache.logging.log4j:log4j-core:2.17.2'
+}
+
+application {
+    mainClass = 'org.atdl4j.automation.Atdl4jAutomationApplication'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-parameters'
+}
+
+def java8HelperClassesDir = layout.buildDirectory.dir('classes/java8AttachHelper')
+
+tasks.register('compileJava8AttachHelper', JavaCompile) {
+    group = 'build'
+    description = 'Compiles the standalone Java 8 agent attach helper.'
+    source = fileTree('src/main/java8-helper')
+    classpath = files()
+    destinationDirectory = java8HelperClassesDir
+    sourceCompatibility = '1.8'
+    targetCompatibility = '1.8'
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:-options']
+}
+
+tasks.register('java8AttachHelperJar', Jar) {
+    group = 'build'
+    description = 'Packages the standalone Java 8 agent attach helper.'
+    dependsOn tasks.named('compileJava8AttachHelper')
+    archiveFileName = 'java8-attach-helper.jar'
+    destinationDirectory = layout.buildDirectory.dir('java8-attach-helper')
+    from java8HelperClassesDir
+}
+
+tasks.named('processResources') {
+    from(tasks.named('java8AttachHelperJar')) {
+        into ''
+    }
+}
+
+def automationSystemProperties = [
+    'atdl4j.automation.agent-jar': agentJarFile.absolutePath,
+    'atdl4j.automation.launch-mode': launchMode
+]
+if (atdl4jHomeDir != null) {
+    automationSystemProperties['atdl4j.automation.atdl4j-home'] = atdl4jHomeDir.absolutePath
+}
+if (strategyFile != null) {
+    automationSystemProperties['atdl4j.automation.strategy-file'] = strategyFile.absolutePath
+}
+if (isDirectLaunch) {
+    automationSystemProperties['atdl4j.automation.gui-classpath'] = configurations.guiRuntime.asPath
+}
+[
+    'atdl4j.jnlpUrl': 'atdl4j.automation.jnlp-url',
+    'atdl4j.javawsExecutable': 'atdl4j.automation.javaws-executable',
+    'atdl4j.javawsArgs': 'atdl4j.automation.javaws-arguments',
+    'atdl4j.targetPid': 'atdl4j.automation.target-pid',
+    'atdl4j.targetProcessMatch': 'atdl4j.automation.target-process-match',
+    'atdl4j.agentPort': 'atdl4j.automation.agent-port',
+    'atdl4j.exitOnClose': 'atdl4j.automation.exit-on-close',
+    'atdl4j.jideStrategyLocation': 'atdl4j.automation.jide-strategy-location',
+    'atdl4j.java8Home': 'atdl4j.automation.java8-home'
+].each { propertyName, systemName ->
+    def value = project.findProperty(propertyName)
+    if (value != null) {
+        automationSystemProperties[systemName] = value.toString()
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    if (isDirectLaunch) {
+        dependsOn tasks.named('prepareGuiRuntime')
+    }
+    dependsOn project(':automation-agent').tasks.named('jar')
+    automationSystemProperties.each { key, value -> systemProperty key, value }
+    systemProperty 'atdl4j.automation.output-dir', layout.buildDirectory.dir('test-output').get().asFile.absolutePath
+    // Tests are fast by default; pass "-Patdl4j.stepDelayMillis=500" to slow them down for observation.
+    systemProperty 'atdl4j.automation.step-delay-millis', (project.findProperty('atdl4j.stepDelayMillis') ?: '0').toString()
+}
+
+tasks.register('prepareGuiRuntime', Sync) {
+    group = 'application'
+    description = 'Copies the atdl4j GUI runtime classpath to build/gui-runtime.'
+    from configurations.guiRuntime
+    into layout.buildDirectory.dir('gui-runtime')
+}
+
+tasks.named('run') {
+    if (isDirectLaunch) {
+        dependsOn tasks.named('prepareGuiRuntime')
+    }
+    dependsOn project(':automation-agent').tasks.named('jar')
+    workingDir = layout.buildDirectory.dir('demo-workdir')
+    doFirst {
+        workingDir.mkdirs()
+    }
+    automationSystemProperties.each { key, value -> systemProperty key, value }
+    systemProperty 'atdl4j.automation.output-dir', layout.buildDirectory.dir('demo-output').get().asFile.absolutePath
+    // The default demo delay comes from application.properties; override with "-Patdl4j.stepDelayMillis=800".
+    def stepDelayMillis = project.findProperty('atdl4j.stepDelayMillis')
+    if (stepDelayMillis != null) {
+        systemProperty 'atdl4j.automation.step-delay-millis', stepDelayMillis.toString()
+    }
+}

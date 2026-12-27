@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Strategies
+    xmlns="http://www.fixprotocol.org/FIXatdl-1-1/Core"
+    xmlns:lay="http://www.fixprotocol.org/FIXatdl-1-1/Layout"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.fixprotocol.org/FIXatdl-1-1/Core"
+    strategyIdentifierTag="847"
+    versionIdentifierTag="958">
+
+  <Strategy name="JideClockFixtureStrategy" uiRep="JIDE Clock Fixture" wireValue="1" providerID="TEST">
+    <Parameter name="FixtureDate" xsi:type="LocalMktDate_t" fixTag="9992" use="optional"/>
+    <Parameter name="FixtureTime" xsi:type="UTCTimeOnly_t" fixTag="9991" use="optional"/>
+
+    <lay:StrategyLayout>
+      <lay:StrategyPanel title="JIDE Clock Parameters" collapsible="false" orientation="VERTICAL">
+        <lay:StrategyPanel collapsible="false" orientation="VERTICAL">
+          <lay:Control ID="c_FixtureDate" xsi:type="lay:Clock_t" label="Fixture date" parameterRef="FixtureDate"/>
+          <lay:Control ID="c_FixtureTime" xsi:type="lay:Clock_t" label="Fixture time" parameterRef="FixtureTime"/>
+        </lay:StrategyPanel>
+      </lay:StrategyPanel>
+    </lay:StrategyLayout>
+  </Strategy>
+</Strategies>
