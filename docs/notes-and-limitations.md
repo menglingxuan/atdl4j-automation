@@ -47,7 +47,7 @@
 6. **Oracle Java Web Start（JWS）特定限制**
    - JWS 默认 SecurityManager 沙箱可能禁止目标写端口文件、绑定 localhost 端口或读取驱动本地策略文件；解决方式包括固定 `agent-port`、将策略 XML 放到 HTTP(S) 位置、为 JNLP 配置签名/权限。
    - **JWS 目标需授予注入 Agent JAR 权限**：JWS SecurityManager 会对动态加载的 Agent 代码做 `SocketPermission/listen` 等检查。可在目标 JRE 的 `lib/security/javaws.policy` 增加针对 automation-agent JAR 的 `AllPermission` grant（已实测针对 `.../automation-agent/build/libs/-` 的定向 grant 可行）。示例与 atdl4j JWS 启动说明见 atdl4j 仓库 `docs/java-web-start.md`。
-   - **JDK 8 Attach 协议兼容**：JDK 21 Attach API 不能直接向 Java 8u202 JWS 目标 `loadAgent`，需使用 Java 8 `lib/tools.jar` 的 Attach helper；驱动自动检测 `java8-home`，也可用 `-Patdl4j.java8Home=...` 指定包含 `lib/tools.jar` 的 JDK 8。
+   - **JDK 8 Attach 协议兼容**：JDK 21 Attach API 不能直接向 Java 8u202 JWS 目标 `loadAgent`，需使用 Java 8 `lib/tools.jar` 的 Attach helper；驱动自动检测 `java8-home`，也可用 `-Patdl4j.java8Home=...` 指定 Java 8 home（JDK 8 或 JRE 8）。若仅有 JRE 8（无 `lib/tools.jar`），使用 `-Patdl4j.java8ToolsJar=<JDK8>/lib/tools.jar` 单独提供 `tools.jar`。
    - **JWS 多 AppContext**：Agent 必须通过应用 AppContext 的 EventQueue 执行 Swing/AWT 和 `ImageIO` 操作；已在 Agent 内实现，详见 [launch-modes.md](./launch-modes.md)。
    - JWS 会创建 splash/console 等额外窗口，且窗口 ID 不保证为 `w0`；自动化按标题匹配目标窗口（并排除 Java Console），关闭断言改为“目标窗口消失”，不要假设 `windows()` 为空。
    - Attach API 只能附加本机同用户进程；远程 JWS、跨用户或安全策略禁止附加时不可用。

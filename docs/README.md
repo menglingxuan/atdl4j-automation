@@ -32,7 +32,7 @@
 - 应用框架：Spring Boot 4.2.0（Spring Framework 7.1.0）
 - 构建工具：本地 Gradle 8.14.5，无 Gradle Wrapper，可离线构建（依赖来自本地 Gradle 缓存）
 - 目标应用：`DIRECT_JAVA` 模式使用本地 atdl4j 工程构建的 `atdl4j-ui-4.0.1-SNAPSHOT.jar`；也支持 `WEB_START`（已用 Oracle JDK 8u202 `javaws` + atdl4j `prepareJws` 实测）与 `EXTERNAL_ATTACH`
-- 连接方式：JDK Attach API（Java 8/JWS 目标使用嵌入的 Java 8 attach helper）动态注入 Java Agent，再通过 localhost HTTP 控制目标 GUI JVM
+- 连接方式：JDK Attach API（Java 8/JWS 目标使用嵌入的 Java 8 attach helper，支持 JDK 8 或 JRE 8 + 单独 `tools.jar`）动态注入 Java Agent，再通过 localhost HTTP 控制目标 GUI JVM
 
 ## 模块结构
 

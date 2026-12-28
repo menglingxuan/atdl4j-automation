@@ -56,10 +56,11 @@ public class AgentAttacher {
         String agentArgs = useFixedPort
                 ? "port=" + fixedPort
                 : "port=0;portFile=" + portFile.toAbsolutePath();
-        Path java8Home = resolveJava8AttachHome(properties, pid);
-        Path java8HelperJar = java8Home == null ? null : resolveHelperJar();
-        if (java8Home != null) {
-            log.info("Using Java 8 attach helper from {} (JDK attach protocol workaround for Java 8 targets)", java8Home);
+        Java8AttachContext java8Context = resolveJava8AttachContext(properties, pid);
+        Path java8HelperJar = java8Context == null ? null : resolveHelperJar();
+        if (java8Context != null) {
+            log.info("Using Java 8 attach helper (java={}, tools.jar={}) for Java 8 target attach compatibility",
+                    java8Context.javaExecutable(), java8Context.toolsJar());
         }
 
         long deadline = System.nanoTime() + timeout.toNanos();
@@ -72,10 +73,10 @@ public class AgentAttacher {
                         + (exitCode == null ? "" : " (exit code " + exitCode + ")"));
             }
             try {
-                if (java8Home != null) {
+                if (java8Context != null) {
                     log.info("Attaching automation agent {} to GUI pid {} via Java 8 attach helper with args '{}'",
                             agentJar.toAbsolutePath(), pid, agentArgs);
-                    runJava8AttachHelper(java8Home, java8HelperJar, pid, agentJar, agentArgs);
+                    runJava8AttachHelper(java8Context, java8HelperJar, pid, agentJar, agentArgs);
                 } else {
                     log.info("Attaching automation agent {} to GUI pid {} with JDK Attach API and args '{}'",
                             agentJar.toAbsolutePath(), pid, agentArgs);
@@ -105,24 +106,55 @@ public class AgentAttacher {
         String hint = "";
         if (lastError != null && lastError.getMessage() != null
                 && lastError.getMessage().contains("Failed to load agent library")) {
-            hint = ". If the target is a Java 8 JVM, configure atdl4j.automation.java8-home to a JDK 8 home containing lib/tools.jar";
+            hint = ". If the target is a Java 8 JVM, configure atdl4j.automation.java8-home to a Java 8 home"
+                    + " and atdl4j.automation.java8-tools-jar to a JDK 8 tools.jar when using a JRE without lib/tools.jar";
         }
         throw new AutomationException("Timed out after " + timeout.toMillis() + " ms injecting Java agent into GUI pid " + pid
                 + (lastError != null ? ": " + lastError.getMessage() : "") + hint, lastError);
     }
 
-    static Path resolveJava8AttachHome(AutomationProperties properties, long pid) {
-        List<Path> candidates = new ArrayList<>();
+    record Java8AttachContext(Path javaExecutable, Path toolsJar) {
+    }
+
+    static Java8AttachContext resolveJava8AttachContext(AutomationProperties properties, long pid) {
+        Path javaHome = null;
         if (properties != null) {
             String configured = properties.getJava8Home();
             if (configured != null && !configured.trim().isEmpty()) {
                 Path configuredPath = Path.of(configured.trim()).toAbsolutePath().normalize();
-                Path home = deriveJava8Home(configuredPath);
-                if (home != null) {
-                    return home;
+                javaHome = deriveJava8RuntimeHome(configuredPath);
+                if (javaHome == null) {
+                    log.warn("Configured atdl4j.automation.java8-home is not a Java 8 home"
+                            + " (bin/java and lib/rt.jar or lib/tools.jar expected): {}", configuredPath);
                 }
-                log.warn("Configured atdl4j.automation.java8-home does not contain a JDK 8 lib/tools.jar: {}", configuredPath);
             }
+        }
+        List<Path> candidates = java8CandidatePaths(properties, pid);
+        if (javaHome == null) {
+            for (Path candidate : candidates) {
+                Path home = deriveJava8RuntimeHome(candidate);
+                if (home != null) {
+                    javaHome = home;
+                    break;
+                }
+            }
+        }
+        if (javaHome == null) {
+            return null;
+        }
+        Path toolsJar = resolveJava8ToolsJar(properties, candidates, javaHome);
+        if (toolsJar == null) {
+            log.warn("Java 8 runtime found at {} but no lib/tools.jar; falling back to the driver JDK Attach API."
+                    + " Configure atdl4j.automation.java8-tools-jar with a JDK 8 tools.jar to use the Java 8 attach helper.",
+                    javaHome);
+            return null;
+        }
+        return new Java8AttachContext(javaExecutable(javaHome), toolsJar);
+    }
+
+    private static List<Path> java8CandidatePaths(AutomationProperties properties, long pid) {
+        List<Path> candidates = new ArrayList<>();
+        if (properties != null) {
             String javaws = properties.getJavawsExecutable();
             if (javaws != null && !javaws.trim().isEmpty()) {
                 Path javawsPath = Path.of(javaws.trim());
@@ -139,31 +171,93 @@ public class AgentAttacher {
         ProcessHandle.of(pid).flatMap(handle -> handle.info().command()).ifPresent(command -> {
             candidates.add(Path.of(command));
         });
+        return candidates;
+    }
 
+    private static Path resolveJava8ToolsJar(AutomationProperties properties, List<Path> candidates, Path javaHome) {
+        if (properties != null) {
+            String configured = properties.getJava8ToolsJar();
+            if (configured != null && !configured.trim().isEmpty()) {
+                Path configuredPath = Path.of(configured.trim()).toAbsolutePath().normalize();
+                Path toolsJar = findToolsJarPath(configuredPath);
+                if (toolsJar != null) {
+                    return toolsJar;
+                }
+                log.warn("Configured atdl4j.automation.java8-tools-jar is not a tools.jar file or a directory"
+                        + " containing lib/tools.jar: {}", configuredPath);
+            }
+        }
+        Path direct = toolsJarIn(javaHome);
+        if (direct != null) {
+            return direct;
+        }
         for (Path candidate : candidates) {
-            Path home = deriveJava8Home(candidate);
-            if (home != null) {
-                return home;
+            Path home = deriveJava8RuntimeHome(candidate);
+            if (home == null) {
+                continue;
+            }
+            Path toolsJar = toolsJarIn(home);
+            if (toolsJar != null) {
+                return toolsJar;
             }
         }
         return null;
     }
 
-    private static Path deriveJava8Home(Path path) {
+    private static Path toolsJarIn(Path javaHome) {
+        if (javaHome == null) {
+            return null;
+        }
+        Path toolsJar = javaHome.resolve("lib").resolve("tools.jar");
+        if (Files.isRegularFile(toolsJar)) {
+            return toolsJar;
+        }
+        // A JDK 8 jre directory keeps tools.jar in the sibling JDK lib directory.
+        Path parent = javaHome.getParent();
+        if (parent != null) {
+            toolsJar = parent.resolve("lib").resolve("tools.jar");
+            if (Files.isRegularFile(toolsJar)) {
+                return toolsJar;
+            }
+        }
+        return null;
+    }
+
+    private static Path findToolsJarPath(Path path) {
+        if (path == null) {
+            return null;
+        }
+        if (Files.isRegularFile(path)) {
+            return path;
+        }
+        if (Files.isDirectory(path)) {
+            Path direct = path.resolve("lib").resolve("tools.jar");
+            if (Files.isRegularFile(direct)) {
+                return direct;
+            }
+            Path flat = path.resolve("tools.jar");
+            if (Files.isRegularFile(flat)) {
+                return flat;
+            }
+        }
+        return null;
+    }
+
+    private static Path deriveJava8RuntimeHome(Path path) {
         if (path == null) {
             return null;
         }
         Path normalized = path.toAbsolutePath().normalize();
         if (Files.isDirectory(normalized)) {
-            if (isJava8AttachJdk(normalized)) {
+            if (isJava8RuntimeHome(normalized)) {
                 return normalized;
             }
             Path parent = normalized.getParent();
-            return parent != null && isJava8AttachJdk(parent) ? parent : null;
+            return parent != null && isJava8RuntimeHome(parent) ? parent : null;
         }
         Path current = normalized.getParent();
         for (int i = 0; i < 4 && current != null; i++) {
-            if (isJava8AttachJdk(current)) {
+            if (isJava8RuntimeHome(current)) {
                 return current;
             }
             current = current.getParent();
@@ -171,18 +265,21 @@ public class AgentAttacher {
         return null;
     }
 
-    private static boolean isJava8AttachJdk(Path directory) {
-        return Files.isRegularFile(directory.resolve("lib").resolve("tools.jar"))
-                && Files.isDirectory(directory.resolve("bin"));
+    private static boolean isJava8RuntimeHome(Path directory) {
+        return Files.isRegularFile(javaExecutable(directory))
+                && (Files.isRegularFile(directory.resolve("lib").resolve("rt.jar"))
+                        || Files.isRegularFile(directory.resolve("lib").resolve("tools.jar")));
     }
 
-    private static void runJava8AttachHelper(Path java8Home, Path helperJar, long pid, Path agentJar, String agentArgs)
-            throws IOException, InterruptedException {
-        Path javaExecutable = java8Home.resolve("bin").resolve(isWindows() ? "java.exe" : "java");
-        Path toolsJar = java8Home.resolve("lib").resolve("tools.jar");
-        String classpath = helperJar.toAbsolutePath() + File.pathSeparator + toolsJar.toAbsolutePath();
+    private static Path javaExecutable(Path javaHome) {
+        return javaHome.resolve("bin").resolve(isWindows() ? "java.exe" : "java");
+    }
+
+    private static void runJava8AttachHelper(Java8AttachContext java8Context, Path helperJar, long pid, Path agentJar,
+            String agentArgs) throws IOException, InterruptedException {
+        String classpath = helperJar.toAbsolutePath() + File.pathSeparator + java8Context.toolsJar().toAbsolutePath();
         List<String> command = Arrays.asList(
-                javaExecutable.toString(),
+                java8Context.javaExecutable().toString(),
                 "-cp", classpath,
                 HELPER_CLASS,
                 Long.toString(pid),

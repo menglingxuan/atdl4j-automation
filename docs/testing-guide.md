@@ -26,7 +26,7 @@
 | --- | --- |
 | `LaunchModeTest` | `LaunchMode.parse` 的别名/默认值/非法值；`EXTERNAL_ATTACH` 与 `WEB_START` 的 `exit-on-close` 默认策略与显式覆盖 |
 | `TargetProcessLocatorTest` | 命令行大小写不敏感匹配与空模式忽略；默认/自定义模式及 JNLP URL、Base64、`jp2launcher` 合并；显式存活 PID 解析 |
-| `AgentAttacherTest` | 从 `java8-home` / `javaws-executable` 路径检测含 `lib/tools.jar` 的 JDK 8 home；嵌入 Java 8 attach helper 资源存在 |
+| `AgentAttacherTest` | 检测 JDK 8 / JRE 8 home、`javaws-executable` 路径推导、JRE 8 + 单独 `java8-tools-jar`（文件或 JDK 目录）解析、无 `tools.jar` 时回退；嵌入 Java 8 attach helper 资源存在 |
 
 ### 2.3 GUI 集成测试
 

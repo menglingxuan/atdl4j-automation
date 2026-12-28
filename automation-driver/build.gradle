@@ -115,7 +115,8 @@ if (isDirectLaunch) {
     'atdl4j.agentPort': 'atdl4j.automation.agent-port',
     'atdl4j.exitOnClose': 'atdl4j.automation.exit-on-close',
     'atdl4j.jideStrategyLocation': 'atdl4j.automation.jide-strategy-location',
-    'atdl4j.java8Home': 'atdl4j.automation.java8-home'
+    'atdl4j.java8Home': 'atdl4j.automation.java8-home',
+    'atdl4j.java8ToolsJar': 'atdl4j.automation.java8-tools-jar'
 ].each { propertyName, systemName ->
     def value = project.findProperty(propertyName)
     if (value != null) {

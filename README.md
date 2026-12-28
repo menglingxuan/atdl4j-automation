@@ -150,6 +150,7 @@ Launch / Web Start configuration (also settable via Gradle properties such as `-
 - `atdl4j.automation.target-pid`, `atdl4j.automation.target-process-match`
 - `atdl4j.automation.agent-port` (fixed port; `0` = ephemeral port file)
 - `atdl4j.automation.exit-on-close` (default `true` for direct/Web Start, `false` for external attach)
-- `atdl4j.automation.java8-home` (JDK 8 home with `lib/tools.jar` for the Java 8 attach helper; auto-detected when possible)
+- `atdl4j.automation.java8-home` (Java 8 home — JDK 8 or JRE 8 — for the Java 8 attach helper; auto-detected when possible)
+- `atdl4j.automation.java8-tools-jar` (JDK 8 `tools.jar` file or a JDK 8 home containing `lib/tools.jar`; needed when only a JRE 8 is available)
 
 Oracle Java Web Start targets are supported end-to-end: build the signed JNLP distribution in the atdl4j project (`gradle prepareJws --offline`), serve `build/jws` over HTTP, and run with `-Patdl4j.launchMode=WEB_START -Patdl4j.jnlpUrl=... -Patdl4j.javawsExecutable=... -Patdl4j.java8Home=...`. See [docs/launch-modes.md](./docs/launch-modes.md) and atdl4j `docs/java-web-start.md`.

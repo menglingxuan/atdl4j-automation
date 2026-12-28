@@ -33,7 +33,7 @@ Agent 同时提供 `premain`，因此也支持需要时在启动命令中使用 
 - `automation-agent` 以 `options.release = 8` 编译，class major version 为 52，可被 Java 8 JVM 加载；Driver 仍在 Java 21 运行。
 - Agent 内不使用 Java 9+ 语法/API：PID 使用 `ManagementFactory.getRuntimeMXBean().getName()`，不使用 `ProcessHandle`；文件写入使用 `Files.write`，不使用 `Files.writeString`；集合操作不使用 `Stream.toList`。
 - `com.sun.net.httpserver` 在 Java 8 JDK 中已存在；Java 21 直接启动模式显式加 `--add-modules jdk.httpserver`，Java 8 JWS 不需要该参数。
-- **Java 8 Attach helper**：实测 JDK 21 的 Attach API 客户端对 Java 8u202 JWS 目标执行 `loadAgent` 失败（`Failed to load agent library: 0`）。`AgentAttacher` 会从目标进程路径、`javaws-executable` 或 `java8-home` 解析包含 `lib/tools.jar` 的 JDK 8 home，并用嵌入的 Java 8 字节码 helper JAR 在该 JDK 8 上执行 `VirtualMachine.attach/loadAgent`。
+- **Java 8 Attach helper**：实测 JDK 21 的 Attach API 客户端对 Java 8u202 JWS 目标执行 `loadAgent` 失败（`Failed to load agent library: 0`）。`AgentAttacher` 会从目标进程路径、`javaws-executable` 或 `java8-home` 解析 Java 8 home（JDK 8 或 JRE 8），并定位 `tools.jar`（JDK 8 的 `lib/tools.jar`，或通过 `atdl4j.java8-tools-jar` 单独指定），再用嵌入的 Java 8 字节码 helper JAR 在该 Java 8 运行时上执行 `VirtualMachine.attach/loadAgent`。
 - **JWS 多 AppContext**：JWS 的 Agent HTTP 线程没有应用 AWT `AppContext`，`SwingUtilities`/`ImageIO` 直接调用会失败；Agent 通过反射枚举 `sun.awt.AppContext` 的 `EventQueue`，选择包含 atdl4j 主窗口的应用上下文，并用 `InvocationEvent` 派发所有 Swing/AWT 操作与 PNG 编码。
 - **JWS 目标定位**：Oracle 8u202 `javaws.exe` 很快退出并生成 `jp2launcher.exe`；JNLP URL 以 Base64 形式出现在 `jp2launcher` 命令行中，`TargetProcessLocator` 自动加入原文、Base64 与 `jp2launcher` 匹配模式。
 - 目标定位、固定端口、URL 策略位置、JWS 权限配置与目标窗口级断言等改造详见 [launch-modes.md](./launch-modes.md)。
@@ -54,12 +54,14 @@ Agent 同时提供 `premain`，因此也支持需要时在启动命令中使用 
    - 根据配置和目标进程信息确定是否使用 JDK 8 Attach helper。
 
 3. **Java 8 Attach helper 的解析与调用**
-   - 解析顺序：`atdl4j.java8Home` → `javaws-executable` 所在目录 → 驱动 Java 可执行路径 → 目标进程可执行路径（`ProcessHandle.info().command()`）。
-   - 判定标准：目录中存在 `lib/tools.jar` 和 `bin` 目录。
+   - Java 8 home 解析顺序：`atdl4j.java8Home` → `javaws-executable` 所在目录 → 驱动 Java 可执行路径 → 目标进程可执行路径（`ProcessHandle.info().command()`）。
+   - Java 8 home 判定标准：目录存在 `bin/java(.exe)`，且存在 `lib/rt.jar`（JRE 8）或 `lib/tools.jar`（JDK 8）；因此 `java8-home` 既可以是 JDK 8，也可以是 JRE 8。
+   - `tools.jar` 解析顺序：`atdl4j.java8ToolsJar`（文件路径，或包含 `lib/tools.jar` 的 JDK 目录）→ `<java8-home>/lib/tools.jar` → `<java8-home>/../lib/tools.jar`（JDK 的 `jre` 子目录布局）→ 其他候选路径推导出的 Java 8 home 下的 `lib/tools.jar`。
+   - 当 `java8-home` 指向 JRE 8 且未找到 `tools.jar` 时，记录警告并回退到驱动 JDK 21 的 Attach API（对 Java 8u202 目标会失败）；使用 `atdl4j.java8ToolsJar` 指向任意 JDK 8 的 `tools.jar` 即可启用 helper。
    - helper JAR 作为资源 `/java8-attach-helper.jar` 嵌入在 driver 中，首次使用时提取到临时目录；可通过系统属性 `atdl4j.automation.java8-attach-helper-jar` 覆盖。
    - 实际命令行：
      ```text
-     <jdk8-home>\bin\java.exe -cp <java8-attach-helper.jar>;<jdk8-home>\lib\tools.jar \
+     <java8-home>\bin\java.exe -cp <java8-attach-helper.jar>;<tools.jar> \
        org.atdl4j.automation.attach.Java8AttachHelper <pid> <agentJar> <agentArgs>
      ```
    - helper 内部执行 Java 8 版本的 `VirtualMachine.attach(pid)` → `loadAgent(agentJar, agentArgs)` → `detach()`；helper 进程默认 15 秒超时。
@@ -79,7 +81,7 @@ Agent 同时提供 `premain`，因此也支持需要时在启动命令中使用 
    - `AgentAttacher` 在 `startup-timeout-seconds`（默认 30 秒）内循环尝试注入，每次失败后等待 250ms 重试。
    - 若目标 GUI 进程提前退出，立即抛出异常并携带退出码。
    - 固定端口模式注入成功后直接返回端口；动态端口模式轮询 `agent-port.txt`（100ms 间隔）直至获得端口。
-   - 超时错误会聚合最后一次异常；若错误信息包含 `Failed to load agent library`，提示配置包含 `lib/tools.jar` 的 `atdl4j.java8-home`。
+   - 超时错误会聚合最后一次异常；若错误信息包含 `Failed to load agent library`，提示配置 `atdl4j.java8-home`，并在使用 JRE 时同时配置 `atdl4j.java8-tools-jar`。
 
 6. **Agent 端启动与幂等保护**
    - `Atdl4jAutomationAgent.agentmain(String, Instrumentation)` 解析 `AgentOptions`（默认 `host=127.0.0.1`、默认端口 `18650`）。
@@ -97,7 +99,7 @@ Agent 同时提供 `premain`，因此也支持需要时在启动命令中使用 
 ```text
 Driver 启动/定位 GUI 进程 PID
   → AgentAttacher 构造 agentArgs
-  → JDK 21 Attach API（或 JDK 8 tools.jar + java8-attach-helper.jar）
+  → JDK 21 Attach API（或 Java 8 java.exe + tools.jar + java8-attach-helper.jar）
   → VirtualMachine.attach(pid).loadAgent(agentJar, args)
   → 目标 JVM 执行 Atdl4jAutomationAgent.agentmain
   → Agent 启动 127.0.0.1 HTTP 服务并写端口文件

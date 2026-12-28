@@ -18,6 +18,7 @@ public class AutomationProperties {
     private int agentPort;
     private Boolean exitOnClose;
     private String java8Home;
+    private String java8ToolsJar;
     private String atdl4jHome;
     private String guiClasspath;
     private String guiRuntimeDir = "build/gui-runtime";
@@ -118,6 +119,14 @@ public class AutomationProperties {
 
     public void setJava8Home(String java8Home) {
         this.java8Home = java8Home;
+    }
+
+    public String getJava8ToolsJar() {
+        return java8ToolsJar;
+    }
+
+    public void setJava8ToolsJar(String java8ToolsJar) {
+        this.java8ToolsJar = java8ToolsJar;
     }
 
     public String getAtdl4jHome() {

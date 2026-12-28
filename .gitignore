@@ -3,6 +3,10 @@
 build/
 **/build/
 
+# IDE build output
+bin/
+**/bin/
+
 # IDE
 .idea/
 *.iml

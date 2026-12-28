@@ -9,7 +9,7 @@
 | Gradle | 本地安装的 Gradle 8.14.5（不使用 Wrapper，不下载 Gradle 发行包） |
 | 显示环境 | 需要可用的 Windows 桌面会话；不支持无头模式 |
 | atdl4j（仅 `DIRECT_JAVA`） | 本地 atdl4j 工程已构建出 `build/libs/atdl4j-ui-4.0.1-SNAPSHOT.jar` |
-| Java Web Start（仅 `WEB_START`/JWS 目标） | Oracle JDK 8 `javaws`（本环境便携包位于 `E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202`）及可访问的 JNLP 应用；JDK 8 需包含 `lib/tools.jar` 供 Java 8 attach helper 使用，详见 [launch-modes.md](./launch-modes.md) |
+| Java Web Start（仅 `WEB_START`/JWS 目标） | Oracle Java 8 `javaws`（本环境便携包位于 `E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202` 或仅 JRE 的 `E:\tools\jre-8u202-windows-x64\jre1.8.0_202`）及可访问的 JNLP 应用；Java 8 attach helper 需要 JDK 8 的 `lib/tools.jar`：使用 JDK 8 时自动获取，仅 JRE 8 时通过 `atdl4j.java8ToolsJar` 单独指定，详见 [launch-modes.md](./launch-modes.md) |
 | 依赖缓存 | 工程默认使用 `--offline`，依赖需在本地 Gradle 缓存中 |
 
 默认 atdl4j 路径：
@@ -138,6 +138,15 @@ gradle :automation-driver:run --offline --console=plain `
   "-Patdl4j.agentPort=19010" `
   "-Patdl4j.java8Home=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202"
 
+# 仅 Oracle JRE 8（无 JDK）环境：java8Home 指向 JRE，tools.jar 单独指定（本环境实测）
+gradle :automation-driver:run --offline --console=plain `
+  "-Patdl4j.launchMode=WEB_START" `
+  "-Patdl4j.jnlpUrl=http://127.0.0.1:8765/atdl4j.jnlp" `
+  "-Patdl4j.javawsExecutable=E:\tools\jre-8u202-windows-x64\jre1.8.0_202\bin\javaws.exe" `
+  "-Patdl4j.agentPort=19010" `
+  "-Patdl4j.java8Home=E:\tools\jre-8u202-windows-x64\jre1.8.0_202" `
+  "-Patdl4j.java8ToolsJar=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202\lib\tools.jar"
+
 # 附加到已运行的 JWS/外部 GUI，默认不退出、不强杀目标进程
 gradle :automation-driver:run --offline --console=plain `
   "-Patdl4j.launchMode=EXTERNAL_ATTACH" `
@@ -217,7 +226,8 @@ automation-driver/build/test-results/test/*.xml
 | `atdl4j.automation.target-pid` | 空 | 显式指定目标 GUI JVM PID（`EXTERNAL_ATTACH` / `WEB_START`） |
 | `atdl4j.automation.target-process-match` | 默认匹配 `SwingAtdl4jTesterApp` | 目标进程命令行匹配模式（逗号分隔） |
 | `atdl4j.automation.agent-port` | `0` | Agent 端口；`0` 为随机端口并写端口文件，`>0` 为固定端口 |
-| `atdl4j.automation.java8-home` | 自动检测 | 含 `lib/tools.jar` 的 JDK 8 home，用于向 Java 8/JWS 目标注入 Agent 的 attach helper |
+| `atdl4j.automation.java8-home` | 自动检测 | Java 8 home（JDK 8 或含 `lib/rt.jar` 的 JRE 8），用于向 Java 8/JWS 目标注入 Agent 的 attach helper |
+| `atdl4j.automation.java8-tools-jar` | 自动检测 | JDK 8 的 `tools.jar` 文件路径，或包含 `lib/tools.jar` 的 JDK 8 home 目录；仅 JRE 8 环境用于单独提供 attach helper 所需的 `tools.jar` |
 | `atdl4j.automation.exit-on-close` | 随启动模式 | 结束时是否通过 `/exit` 退出目标 JVM；外部模式默认 `false` |
 | `atdl4j.automation.atdl4j-home` | Gradle 注入（若配置） | 本地 atdl4j 根目录 |
 | `atdl4j.automation.gui-classpath` | Gradle 注入（仅 DIRECT_JAVA） | 启动 GUI 子进程的完整类路径 |
@@ -242,7 +252,8 @@ Gradle 相关：
 | `atdl4j.jnlpUrl` / `atdl4j.javawsExecutable` / `atdl4j.javawsArgs` | `WEB_START` 相关系统属性 |
 | `atdl4j.targetPid` / `atdl4j.targetProcessMatch` | 目标 JVM 定位 |
 | `atdl4j.agentPort` / `atdl4j.exitOnClose` | 固定端口与退出策略 |
-| `atdl4j.java8Home` | Java 8 attach helper 使用的 JDK 8 home（可选，自动检测失败时使用） |
+| `atdl4j.java8Home` | Java 8 attach helper 使用的 Java 8 home（JDK 8 或 JRE 8；可选） |
+| `atdl4j.java8ToolsJar` | attach helper 使用的 `tools.jar` 路径或 JDK 8 home 目录（仅 JRE 8 环境需要） |
 
 ## 6. Agent HTTP API
 

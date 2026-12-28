@@ -76,7 +76,7 @@ Spring Boot 4.2.0 应用与测试框架：
 | `GuiProcessLauncher` | 按启动模式构造目标 GUI 命令：直接 JVM、`javaws` + JNLP，或附加到外部进程 |
 | `GuiProcess` | 目标 JVM 句柄（PID、存活判断、等待退出）；外部进程只读句柄不强制终止 |
 | `TargetProcessLocator` | 通过显式 PID 或命令行匹配（支持 JNLP URL/自定义模式）发现 JWS/外部目标 JVM |
-| `AgentAttacher` | 通过 `com.sun.tools.attach.VirtualMachine` 附加 Agent；对 Java 8/JWS 目标自动改用嵌入的 `java8-attach-helper.jar` + JDK 8 `tools.jar`；读取端口文件或使用固定端口，带重试 |
+| `AgentAttacher` | 通过 `com.sun.tools.attach.VirtualMachine` 附加 Agent；对 Java 8/JWS 目标自动改用嵌入的 `java8-attach-helper.jar` + Java 8 home（JDK 8 或 JRE 8 + 单独指定的 `tools.jar`）；读取端口文件或使用固定端口，带重试 |
 | `AgentClient` | Agent HTTP 客户端；统一记录 `[automation-step]` 日志并在动作后执行可配置延时 |
 | `GuiAutomationDemo` | 端到端 Demo：加载 CheckBoxList 策略、勾选、校验、截图、取消关闭 |
 | `DemoRunner` | Spring `ApplicationRunner`，执行 Demo 并输出结果 |

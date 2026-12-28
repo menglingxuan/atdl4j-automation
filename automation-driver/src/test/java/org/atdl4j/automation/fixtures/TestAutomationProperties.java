@@ -25,6 +25,7 @@ final class TestAutomationProperties {
         }
         properties.setTargetProcessMatch(listProperty("atdl4j.automation.target-process-match"));
         setIfPresent("atdl4j.automation.java8-home", properties::setJava8Home);
+        setIfPresent("atdl4j.automation.java8-tools-jar", properties::setJava8ToolsJar);
         properties.setAgentPort(Integer.parseInt(optional("atdl4j.automation.agent-port", "0")));
         String exitOnClose = optional("atdl4j.automation.exit-on-close", null);
         if (exitOnClose != null) {

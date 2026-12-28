@@ -53,9 +53,10 @@ JWS 场景仍需满足 JDK Attach 的基本条件：
 
 实测发现：**JDK 21 Attach API 客户端对 Java 8u202 JWS 目标执行 `loadAgent` 会失败**（`AgentLoadException: Failed to load agent library: 0`），而 Java 8 自带 `tools.jar` 的 Attach API 可以成功注入。因此驱动增加了 Java 8 attach helper：
 
-- 驱动自动从目标进程可执行路径（`jp2launcher.exe`/`java.exe` 的上级目录）、`javaws-executable` 或 `java8-home` 属性解析 JDK 8 home（必须包含 `lib/tools.jar`）。
-- 嵌入资源 `java8-attach-helper.jar` 由单独的 Java 8 字节码编译任务生成，使用 JDK 8 的 `java.exe + tools.jar` 执行 `VirtualMachine.attach/loadAgent`。
-- 若无法自动识别 Java 8 JDK，可显式配置 `-Patdl4j.java8Home=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202`。
+- 驱动自动从目标进程可执行路径（`jp2launcher.exe`/`java.exe` 的上级目录）、`javaws-executable` 或 `java8-home` 属性解析 Java 8 home；home 可以是 JDK 8，也可以是仅含 `lib/rt.jar` 的 JRE 8。
+- 嵌入资源 `java8-attach-helper.jar` 由单独的 Java 8 字节码编译任务生成，使用 Java 8 的 `java.exe + tools.jar` 执行 `VirtualMachine.attach/loadAgent`。
+- `tools.jar` 默认取自 JDK 8 home 的 `lib/tools.jar`；如果 `java8-home` 是 JRE 8（没有 `lib/tools.jar`），可通过 `atdl4j.automation.java8-tools-jar`（Gradle 属性 `-Patdl4j.java8ToolsJar=...`）单独指定一个 JDK 8 的 `tools.jar` 或 JDK 8 home 目录。
+- 若无法自动识别 Java 8 home，可显式配置 `-Patdl4j.java8Home=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202` 或 `-Patdl4j.java8Home=E:\tools\jre-8u202-windows-x64\jre1.8.0_202`（JRE 方案需同时配置 `-Patdl4j.java8ToolsJar=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202\lib\tools.jar`）。
 - 直接启动 Java 21 目标时仍使用 JDK 21 原生 Attach API，不受影响。
 
 ## 4. 目标 JVM 定位（TargetProcessLocator）
@@ -160,6 +161,15 @@ gradle :automation-driver:run --offline --console=plain `
   "-Patdl4j.agentPort=19010" `
   "-Patdl4j.java8Home=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202"
 
+# 2b) 仅使用 Oracle JRE 8（无 JDK）：java8-home 指向 JRE，tools.jar 单独指定（本环境已实测）
+gradle :automation-driver:run --offline --console=plain `
+  "-Patdl4j.launchMode=WEB_START" `
+  "-Patdl4j.jnlpUrl=http://127.0.0.1:8765/atdl4j.jnlp" `
+  "-Patdl4j.javawsExecutable=E:\tools\jre-8u202-windows-x64\jre1.8.0_202\bin\javaws.exe" `
+  "-Patdl4j.agentPort=19010" `
+  "-Patdl4j.java8Home=E:\tools\jre-8u202-windows-x64\jre1.8.0_202" `
+  "-Patdl4j.java8ToolsJar=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202\lib\tools.jar"
+
 # 3) 附加到已经通过 JWS 启动的 atdl4j，并保留进程
 gradle :automation-driver:run --offline --console=plain `
   "-Patdl4j.launchMode=EXTERNAL_ATTACH" `
@@ -181,6 +191,7 @@ PowerShell 中带点号的 `-P` 属性请加引号。
 已验证（本环境 Oracle JDK 8u202 便携包 `E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202` + atdl4j `build/jws` 自签名 JNLP）：
 
 - `WEB_START`（固定端口与动态端口）端到端 Demo 通过：`javaws` 启动 → 发现 `jp2launcher.exe` → Java 8 attach helper 注入 Agent → Java 8 JWS 目标操作 CheckBoxList、校验 FIX、截图 → `/exit` 正常退出。
+- **仅 JRE 8 + 单独 `tools.jar` 的 `WEB_START` Demo 通过**：使用 Oracle JRE 8 便携目录 `E:\tools\jre-8u202-windows-x64\jre1.8.0_202`（无 `lib/tools.jar`）作为 `java8-home` 与 `javaws`，通过 `-Patdl4j.java8ToolsJar=E:\tools\jdk-8u202-windows-x64\jdk1.8.0_202\lib\tools.jar` 提供 `tools.jar`，日志显示 `Using Java 8 attach helper (java=...\jre1.8.0_202\bin\java.exe, tools.jar=...\lib\tools.jar)`，目标 `jp2launcher.exe` 运行于该 JRE 8，Demo PASSED；移除 `java8ToolsJar` 后注入按预期超时失败并给出配置提示。
 - `EXTERNAL_ATTACH` 附加到已运行的 JWS 目标 Demo 通过，外部进程按预期保留。
 - `DIRECT_JAVA` 在 Java 21 目标上的回归 Demo 通过。
 
@@ -188,7 +199,7 @@ PowerShell 中带点号的 `-P` 属性请加引号。
 
 - Oracle JDK 8u202 是过期版本，JWS 会做过期检查；本地测试在用户 `deployment.properties` 设置 `deployment.expiration.check.enabled=false`，并在 `security/exception.sites` 加入 JNLP 来源站点。自签名应用首次/更新后仍会显示一次“安全警告”确认框，需接受一次（或使用受信任 CA 证书签名）；`WEB_START` 全自动运行前应完成一次确认或使用受信任证书。
 - JWS 目标的 SecurityManager 需要对动态注入的 agent JAR 授予权限（`javaws.policy` 定向 `AllPermission` grant）；未授权会出现 `SocketPermission "listen,resolve"` 拒绝。
-- Java 8 目标必须有可用的 JDK 8 `lib/tools.jar` 供 attach helper 使用；仅 JRE 8 环境需通过 `java8-home` 指向一个 JDK 8。
+- Java 8 目标必须有可用的 JDK 8 `lib/tools.jar` 供 attach helper 使用；仅 JRE 8 环境可将 `java8-home` 指向该 JRE，并通过 `java8-tools-jar`（`-Patdl4j.java8ToolsJar=...`）单独指定 JDK 8 的 `lib/tools.jar`。
 - Attach API 仅限本机同用户；远程 JWS 或跨用户附加无法通过当前 Driver 实现。
 - JWS 目标 JVM 命令行格式因 Java 8 版本、Windows 平台和 JNLP 启动器实现而异；已支持 Base64 JNLP URL 与 `jp2launcher`，必要时仍可用 `target-pid` 或自定义 `target-process-match`。
 - 当前 Agent HTTP 传输基于 `com.sun.net.httpserver`；若未来 JWS 环境无法提供/开放 HTTP server 能力，可考虑改为纯 `java.base` Socket 传输（需另行扩展协议，未包含在本次改造中）。
